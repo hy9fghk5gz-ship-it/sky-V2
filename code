@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Sky Tracker // ANOMALY</title>
+<style>
+  :root{
+    --green:#39ff8a; --amber:#ffb454; --red:#ff4d4d; --cyan:#5ad8ff; --violet:#b98aff;
+    --bg:#05080a; --panel:rgba(4,10,8,0.78); --panel2:rgba(4,10,8,0.92); --border:rgba(57,255,138,0.25);
+    --border-dim:rgba(57,255,138,0.12); --muted:#5f8a76; --text:#cfe8d8;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0; background:#000; color:var(--text); font-family:'Courier New',monospace;
+    height:100%; overflow:hidden; touch-action:none; -webkit-user-select:none; user-select:none;}
+  .wrap{position:relative; width:100vw; height:100vh; overflow:hidden;}
+  video{
+    position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover;
+    transform-origin:center center; transition:transform 0.15s linear; filter:contrast(1.05) saturate(1.05);
+  }
+  canvas{
+    position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;
+    transform-origin:center center; transition:transform 0.15s linear;
+  }
+  #tapCatcher{position:absolute; top:0; left:0; width:100%; height:100%; z-index:8;}
+
+  .vignette{
+    position:absolute; inset:0; pointer-events:none; z-index:9;
+    background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%);
+  }
+  .scanlines{
+    position:absolute; inset:0; pointer-events:none; z-index:9; opacity:0.06;
+    background:repeating-linear-gradient(0deg, #39ff8a 0px, #39ff8a 1px, transparent 1px, transparent 3px);
+  }
+
+  .hud-top{
+    position:absolute; top:0; left:0; right:0; padding:max(10px, env(safe-area-inset-top)) 10px 0;
+    display:flex; flex-direction:column; gap:6px; z-index:10; pointer-events:none;
+  }
+  .hud-row{display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;}
+  .hud-pill{
+    background:var(--panel); border:1px solid var(--border); border-radius:4px;
+    padding:5px 9px; font-size:10.5px; letter-spacing:1px; color:var(--green);
+    pointer-events:auto; backdrop-filter:blur(3px); white-space:nowrap;
+  }
+  .hud-pill .muted{color:var(--muted);}
+  .hud-pill.alert{color:var(--red); border-color:rgba(255,77,77,0.4); animation:flash 0.8s infinite;}
+  @keyframes flash{0%,100%{opacity:1;} 50%{opacity:0.4;}}
+
+  .compass-strip{
+    background:var(--panel); border:1px solid var(--border); border-radius:4px;
+    padding:4px 8px; font-size:10px; letter-spacing:2px; color:var(--cyan);
+    overflow:hidden; white-space:nowrap; pointer-events:auto; backdrop-filter:blur(3px);
+    text-align:center;
+  }
+
+  .hud-bottom{
+    position:absolute; bottom:0; left:0; right:0;
+    padding:0 10px max(10px, env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; gap:8px; z-index:10;
+  }
+  .info-panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:6px;
+    padding:10px 12px; font-size:11.5px; line-height:1.55; pointer-events:none; backdrop-filter:blur(3px);
+  }
+  .info-panel .label{color:var(--amber); font-weight:bold; letter-spacing:2px; font-size:13px;}
+  .info-panel .sub{color:var(--muted); font-size:10px; letter-spacing:1px; margin-top:-2px; margin-bottom:4px;}
+  .info-panel .row{display:flex; justify-content:space-between; gap:10px;}
+  .info-panel .row span:first-child{color:var(--muted); flex-shrink:0;}
+  .info-panel .row span:last-child{text-align:right;}
+  .info-panel .id-match{
+    margin-top:6px; padding-top:6px; border-top:1px solid var(--border-dim); color:var(--cyan);
+  }
+
+  .controls{display:flex; gap:6px; flex-wrap:wrap;}
+  .btn{
+    flex:1; min-width:70px; background:var(--panel); border:1px solid var(--border); color:var(--green);
+    padding:11px 4px; font-family:inherit; font-size:10px; letter-spacing:1.5px; border-radius:6px;
+    text-transform:uppercase; pointer-events:auto; backdrop-filter:blur(3px);
+  }
+  .btn.active{background:rgba(57,255,138,0.18); border-color:var(--green); box-shadow:0 0 10px rgba(57,255,138,0.2);}
+  .btn.danger{color:var(--red); border-color:rgba(255,77,77,0.3);}
+  .btn.cyan{color:var(--cyan); border-color:rgba(90,216,255,0.3);}
+
+  .start-screen{
+    position:absolute; inset:0; background:#05080a; z-index:9999;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:24px; gap:14px; pointer-events:auto;
+  }
+  .start-screen h1{color:var(--green); letter-spacing:4px; font-size:18px; margin:0; text-transform:uppercase;
+    text-shadow:0 0 10px rgba(57,255,138,0.4);}
+  .start-screen p{color:var(--muted); font-size:11.5px; max-width:340px; line-height:1.7;}
+  .start-screen .bigbtn{
+    background:rgba(57,255,138,0.1); border:1px solid var(--green); color:var(--green);
+    padding:16px 32px; font-family:inherit; font-size:13px; letter-spacing:3px; border-radius:6px;
+    text-transform:uppercase; cursor:pointer; pointer-events:auto;
+  }
+  .feature-list{font-size:10.5px; color:var(--cyan); text-align:left; max-width:340px; line-height:1.8;}
+  .err{color:var(--red); font-size:11px; max-width:320px;}
+
+  .drawer{
+    position:absolute; inset:0; z-index:15; background:rgba(2,5,4,0.96);
+    display:none; flex-direction:column; padding:max(12px,env(safe-area-inset-top)) 12px 12px;
+    overflow-y:auto; backdrop-filter:blur(6px);
+  }
+  .drawer.open{display:flex;}
+  .drawer h2{color:var(--green); letter-spacing:3px; font-size:14px; margin:0 0 10px; text-transform:uppercase;}
+  .drawer-close{
+    position:absolute; top:max(12px,env(safe-area-inset-top)); right:12px; background:var(--panel);
+    border:1px solid var(--border); color:var(--green); padding:8px 14px; border-radius:6px;
+    font-family:inherit; font-size:11px; letter-spacing:2px; pointer-events:auto;
+  }
+  .log-entry{
+    border:1px solid var(--border-dim); border-radius:6px; padding:8px; margin-bottom:8px;
+    display:flex; gap:10px; align-items:flex-start; font-size:11px;
+  }
+  .log-entry img{width:80px; height:60px; object-fit:cover; border-radius:4px; border:1px solid var(--border-dim);}
+  .log-entry .body{flex:1; line-height:1.6;}
+  .log-entry .meta{color:var(--muted); font-size:9.5px;}
+  .empty{color:var(--muted); font-size:11px; text-align:center; padding:30px;}
+
+  .reticle{position:absolute; width:46px; height:46px; margin:-23px; pointer-events:none; z-index:7;
+    border:1px solid var(--cyan); border-radius:50%; opacity:0; transition:opacity 0.3s;}
+  .reticle.show{opacity:1; animation:reticle-pulse 0.6s ease-out;}
+  @keyframes reticle-pulse{from{transform:scale(1.8); opacity:0.9;} to{transform:scale(1); opacity:1;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="start-screen" id="startScreen">
+    <h1>// Sky Tracker — Anomaly Edition</h1>
+    <p>Point your camera at the sky. On-device AI detects aircraft, birds, and unidentified objects, cross-references live flight data, and tracks trajectory with auto-zoom.</p>
+    <div class="feature-list">
+      &gt; Multi-object detection (COCO-SSD)<br>
+      &gt; Motion tracker for unclassified objects<br>
+      &gt; Smoothed trajectory + auto-zoom<br>
+      &gt; Live aircraft cross-reference (OpenSky)<br>
+      &gt; Compass + GPS bearing on every log entry<br>
+      &gt; Tap any object to lock target<br>
+      &gt; Auto snapshot + sighting log
+    </div>
+    <p class="err" id="errMsg"></p>
+    <button class="bigbtn" id="startBtn">Activate camera</button>
+  </div>
+
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="overlay"></canvas>
+  <div id="tapCatcher"></div>
+  <div class="reticle" id="reticle"></div>
+  <div class="vignette"></div>
+  <div class="scanlines"></div>
+
+  <div class="hud-top">
+    <div class="hud-row">
+      <div class="hud-pill" id="fpsPill">-- fps · <span class="muted">init</span></div>
+      <div class="hud-pill" id="zoomPill">zoom 1.0x</div>
+      <div class="hud-pill" id="objCountPill">0 objects</div>
+      <div class="hud-pill alert" id="alertPill" style="display:none;">! unidentified target !</div>
+    </div>
+    <div class="compass-strip" id="compassStrip">heading -- · gps --</div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="info-panel" id="infoPanel">
+      <div class="label">No target locked</div>
+      <div class="sub">tap any object on screen to lock manually</div>
+      <div class="row"><span>Status</span><span>scanning</span></div>
+    </div>
+    <div class="controls">
+      <button class="btn" id="trackBtn">Auto-track: off</button>
+      <button class="btn" id="trailBtn">Trail: on</button>
+      <button class="btn cyan" id="snapBtn">Snapshot log</button>
+      <button class="btn cyan" id="galleryBtn">Log (0)</button>
+      <button class="btn danger" id="resetBtn">Reset</button>
+    </div>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <button class="drawer-close" id="drawerClose">close ×</button>
+    <h2>Sighting log</h2>
+    <div id="logList"><div class="empty">No entries yet. Lock a target and tap "Snapshot log".</div></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.17.0/tf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/coco-ssd/2.2.2/coco-ssd.min.js"></script>
+<script>
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const ctx = overlay.getContext('2d');
+const startScreen = document.getElementById('startScreen');
+const startBtn = document.getElementById('startBtn');
+const errMsg = document.getElementById('errMsg');
+const fpsPill = document.getElementById('fpsPill');
+const zoomPill = document.getElementById('zoomPill');
+const objCountPill = document.getElementById('objCountPill');
+const alertPill = document.getElementById('alertPill');
+const compassStrip = document.getElementById('compassStrip');
+const infoPanel = document.getElementById('infoPanel');
+const trackBtn = document.getElementById('trackBtn');
+const trailBtn = document.getElementById('trailBtn');
+const snapBtn = document.getElementById('snapBtn');
+const galleryBtn = document.getElementById('galleryBtn');
+const resetBtn = document.getElementById('resetBtn');
+const drawer = document.getElementById('drawer');
+const drawerClose = document.getElementById('drawerClose');
+const logList = document.getElementById('logList');
+const tapCatcher = document.getElementById('tapCatcher');
+const reticle = document.getElementById('reticle');
+
+let model = null;
+let autoTrack = false;
+let showTrail = true;
+let zoom = 1.0;
+let panX = 0, panY = 0;
+let trail = [];
+let prevFrameData = null;
+let lastFrameTime = performance.now();
+
+let target = null;
+let candidates = [];
+let manualLockId = null;
+let lastSeenTime = 0;
+let unidLockedSince = null;
+
+let heading = null;
+let userLoc = null;
+let aircraft = [];
+let lastOpenSkyFetch = 0;
+
+let audioCtx = null;
+
+function beep(freq=880, dur=0.12, type='sine'){
+  try{
+    if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime+dur);
+    o.stop(audioCtx.currentTime+dur);
+  }catch(e){}
+}
+
+function resizeCanvas(){
+  overlay.width = window.innerWidth * devicePixelRatio;
+  overlay.height = window.innerHeight * devicePixelRatio;
+  overlay.style.width = window.innerWidth+'px';
+  overlay.style.height = window.innerHeight+'px';
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+window.addEventListener('resize', resizeCanvas);
+
+async function startCamera(){
+  errMsg.textContent = 'Requesting camera...';
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    errMsg.textContent = 'Camera API unavailable. This requires HTTPS (not file:// or plain http://). Try opening this page via a https:// link.';
+    return;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width:{ideal:1280}, height:{ideal:720} },
+      audio:false
+    });
+    video.srcObject = stream;
+    await video.play();
+    resizeCanvas();
+    startScreen.style.display='none';
+    loadModel();
+    initSensors();
+    requestAnimationFrame(loop);
+  }catch(e){
+    errMsg.textContent = 'Camera access failed: ' + e.name + ' — ' + e.message + '. Allow camera permission and use HTTPS.';
+  }
+}
+startBtn.addEventListener('click', startCamera);
+
+function initSensors(){
+  if(navigator.geolocation){
+    navigator.geolocation.watchPosition(pos=>{
+      userLoc = {lat: pos.coords.latitude, lon: pos.coords.longitude};
+      updateCompassStrip();
+      fetchAircraft();
+    }, err=>{}, {enableHighAccuracy:true, maximumAge:5000});
+  }
+  function handleOrientation(e){
+    let h = e.webkitCompassHeading;
+    if(h === undefined || h === null){
+      if(e.alpha !== null) h = 360 - e.alpha;
+    }
+    if(h !== null && h !== undefined && !isNaN(h)){
+      heading = h;
+      updateCompassStrip();
+    }
+  }
+  if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+    DeviceOrientationEvent.requestPermission().then(state=>{
+      if(state === 'granted'){
+        window.addEventListener('deviceorientation', handleOrientation, true);
+      }
+    }).catch(()=>{});
+  } else {
+    window.addEventListener('deviceorientation', handleOrientation, true);
+  }
+}
+function updateCompassStrip(){
+  const h = heading!==null ? heading.toFixed(0)+'°' : '--';
+  const dir = heading!==null ? degToCompass(heading) : '';
+  const gps = userLoc ? userLoc.lat.toFixed(3)+', '+userLoc.lon.toFixed(3) : '--';
+  compassStrip.textContent = `HDG ${h} ${dir}  ·  GPS ${gps}`;
+}
+function degToCompass(deg){
+  const dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return dirs[Math.round(deg/22.5)%16];
+}
+
+async function fetchAircraft(){
+  if(!userLoc) return;
+  const now = Date.now();
+  if(now - lastOpenSkyFetch < 30000) return;
+  lastOpenSkyFetch = now;
+  const d = 1.2;
+  const url = `https://opensky-network.org/api/states/all?lamin=${userLoc.lat-d}&lomin=${userLoc.lon-d}&lamax=${userLoc.lat+d}&lomax=${userLoc.lon+d}`;
+  try{
+    const res = await fetch(url);
+    if(res.ok){
+      const data = await res.json();
+      aircraft = (data.states||[]).map(s=>({
+        icao: s[0], callsign: (s[1]||'').trim(), lon: s[5], lat: s[6],
+        baroAlt: s[7], velocity: s[9], heading: s[10], vertRate: s[11], geoAlt: s[13]
+      })).filter(a=>a.lat && a.lon);
+    }
+  }catch(e){}
+}
+setInterval(fetchAircraft, 30000);
+
+function matchAircraft(t){
+  if(!userLoc || !heading || aircraft.length===0) return null;
+  const FOV = 60;
+  const screenOffsetDeg = (t.cx - 0.5) * FOV;
+  const objBearing = (heading + screenOffsetDeg + 360) % 360;
+
+  let best=null, bestDiff=999;
+  aircraft.forEach(a=>{
+    const dLat = a.lat-userLoc.lat, dLon = a.lon-userLoc.lon;
+    const acBearing = (Math.atan2(dLon*Math.cos(userLoc.lat*Math.PI/180), dLat) * 180/Math.PI + 360) % 360;
+    let diff = Math.abs(acBearing - objBearing);
+    if(diff>180) diff = 360-diff;
+    if(diff < bestDiff){ bestDiff = diff; best = a; }
+  });
+  if(best && bestDiff < 15){
+    return {...best, bearingDiff: bestDiff};
+  }
+  return null;
+}
+
+async function loadModel(){
+  try{
+    model = await cocoSsd.load({base:'lite_mobilenet_v2'});
+    fpsPill.innerHTML = '-- fps · <span class="muted">model ready</span>';
+  }catch(e){
+    fpsPill.innerHTML = '-- fps · <span class="muted">motion-only mode</span>';
+  }
+}
+
+const SKY_RELEVANT = new Set(['airplane','bird','kite']);
+
+const motionCanvas = document.createElement('canvas');
+const MW = 100, MH = 75;
+motionCanvas.width = MW; motionCanvas.height = MH;
+const mctx = motionCanvas.getContext('2d', {willReadFrequently:true});
+
+function detectMotionBlobs(){
+  mctx.drawImage(video, 0, 0, MW, MH);
+  const frame = mctx.getImageData(0,0,MW,MH);
+  if(!prevFrameData){ prevFrameData = frame; return []; }
+
+  const mask = new Uint8Array(MW*MH);
+  let total=0;
+  for(let y=0;y<MH;y++){
+    for(let x=0;x<MW;x++){
+      const i=(y*MW+x)*4;
+      const d = Math.abs(frame.data[i]-prevFrameData.data[i]) +
+                Math.abs(frame.data[i+1]-prevFrameData.data[i+1]) +
+                Math.abs(frame.data[i+2]-prevFrameData.data[i+2]);
+      if(d>40){ mask[y*MW+x]=1; total++; }
+    }
+  }
+  prevFrameData = frame;
+  if(total < 4 || total > MW*MH*0.4) return [];
+
+  const visited = new Uint8Array(MW*MH);
+  const blobs = [];
+  for(let y=0;y<MH;y++){
+    for(let x=0;x<MW;x++){
+      const idx=y*MW+x;
+      if(mask[idx] && !visited[idx]){
+        let minX=x,maxX=x,minY=y,maxY=y,count=0;
+        const stack=[idx];
+        visited[idx]=1;
+        while(stack.length){
+          const cur=stack.pop();
+          const cx=cur%MW, cy=Math.floor(cur/MW);
+          count++;
+          if(cx<minX)minX=cx; if(cx>maxX)maxX=cx;
+          if(cy<minY)minY=cy; if(cy>maxY)maxY=cy;
+          const neighbors=[[cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]];
+          for(const [nx,ny] of neighbors){
+            if(nx>=0&&nx<MW&&ny>=0&&ny<MH){
+              const nidx=ny*MW+nx;
+              if(mask[nidx]&&!visited[nidx]){visited[nidx]=1; stack.push(nidx);}
+            }
+          }
+        }
+        if(count>=3){
+          blobs.push({
+            x:minX/MW, y:minY/MH, w:(maxX-minX+1)/MW, h:(maxY-minY+1)/MH,
+            cx:((minX+maxX)/2)/MW, cy:((minY+maxY)/2)/MH, count
+          });
+        }
+      }
+    }
+  }
+  return blobs.sort((a,b)=>b.count-a.count).slice(0,5);
+}
+
+class Smoother{
+  constructor(){ this.x=null; this.y=null; this.vx=0; this.vy=0; }
+  update(x,y){
+    if(this.x===null){ this.x=x; this.y=y; return {x,y,vx:0,vy:0}; }
+    const alpha=0.35;
+    const newVx = x - this.x;
+    const newVy = y - this.y;
+    this.vx = this.vx*0.7 + newVx*0.3;
+    this.vy = this.vy*0.7 + newVy*0.3;
+    this.x = this.x*(1-alpha) + x*alpha;
+    this.y = this.y*(1-alpha) + y*alpha;
+    return {x:this.x, y:this.y, vx:this.vx, vy:this.vy};
+  }
+}
+const smoothers = {};
+
+tapCatcher.addEventListener('click', (e)=>{
+  const rect = overlay.getBoundingClientRect();
+  const tx = (e.clientX-rect.left)/rect.width;
+  const ty = (e.clientY-rect.top)/rect.height;
+  reticle.style.left = (tx*100)+'%';
+  reticle.style.top = (ty*100)+'%';
+  reticle.classList.remove('show');
+  requestAnimationFrame(()=>reticle.classList.add('show'));
+
+  let best=null, bestDist=999;
+  candidates.forEach(c=>{
+    const dist = Math.hypot(c.cx-tx, c.cy-ty);
+    if(dist<bestDist){ bestDist=dist; best=c; }
+  });
+  if(best && bestDist<0.25){
+    manualLockId = best.id;
+    beep(1200,0.08);
+  } else {
+    manualLockId = 'manual';
+    candidates.push({x:tx-0.03,y:ty-0.03,w:0.06,h:0.06,cx:tx,cy:ty,label:'manual',score:0,kind:'manual',id:'manual'});
+    beep(700,0.08);
+  }
+});
+
+async function loop(){
+  const now = performance.now();
+  const dt = now - lastFrameTime;
+  const fps = Math.round(1000/dt);
+  lastFrameTime = now;
+
+  ctx.clearRect(0,0,window.innerWidth, window.innerHeight);
+
+  let mlDetections = [];
+  if(model){
+    try{ mlDetections = await model.detect(video); }catch(e){}
+  }
+  const motionBlobs = detectMotionBlobs();
+
+  candidates = [];
+  let idCounter=0;
+
+  mlDetections.forEach(d=>{
+    if(d.score<0.35) return;
+    const x=d.bbox[0]/video.videoWidth, y=d.bbox[1]/video.videoHeight;
+    const w=d.bbox[2]/video.videoWidth, h=d.bbox[3]/video.videoHeight;
+    candidates.push({
+      x,y,w,h, cx:x+w/2, cy:y+h/2,
+      label:d.class, score:d.score,
+      kind: SKY_RELEVANT.has(d.class) ? 'ml-sky' : 'ml-other',
+      id: 'ml'+idCounter++
+    });
+  });
+
+  motionBlobs.forEach(b=>{
+    const overlaps = candidates.some(c=>
+      Math.abs(c.cx-b.cx)<0.06 && Math.abs(c.cy-b.cy)<0.06
+    );
+    if(!overlaps){
+      candidates.push({
+        x:b.x,y:b.y,w:Math.max(b.w,0.02),h:Math.max(b.h,0.02), cx:b.cx, cy:b.cy,
+        label:'unidentified', score:0, kind:'motion', id:'mo'+idCounter++
+      });
+    }
+  });
+
+  objCountPill.textContent = candidates.length + ' object' + (candidates.length===1?'':'s');
+
+  let chosen = null;
+  if(manualLockId){
+    if(manualLockId==='manual'){
+      chosen = candidates.find(c=>c.id==='manual');
+    } else {
+      chosen = pickClosestToTarget(candidates);
+    }
+  }
+  if(!chosen){
+    chosen = candidates.find(c=>c.kind==='ml-sky') ||
+             candidates.find(c=>c.kind==='ml-other') ||
+             candidates.sort((a,b)=>(b.w*b.h)-(a.w*a.h))[0];
+  }
+
+  candidates.forEach(c=>{
+    if(c!==chosen) drawBox(c, true);
+  });
+
+  if(chosen){
+    lastSeenTime = now;
+    const sm = smoothers[chosen.id] || (smoothers[chosen.id]=new Smoother());
+    const s = sm.update(chosen.cx, chosen.cy);
+    target = {...chosen, cx:s.x, cy:s.y, vx:s.vx, vy:s.vy};
+
+    trail.push({x:target.cx, y:target.cy, t:now});
+    if(trail.length>50) trail.shift();
+
+    drawBox(target, false);
+    updateInfoPanel(target);
+
+    if(autoTrack) applyAutoZoom(target);
+
+    if(target.kind==='motion' || target.kind==='manual'){
+      if(!unidLockedSince) unidLockedSince = now;
+      if(now - unidLockedSince > 4000){
+        alertPill.style.display='inline-block';
+      }
+    } else {
+      unidLockedSince = null;
+      alertPill.style.display='none';
+    }
+  } else {
+    if(now - lastSeenTime > 1500){
+      infoPanel.innerHTML = '<div class="label">No target locked</div><div class="sub">tap any object on screen to lock manually</div><div class="row"><span>Status</span><span>scanning</span></div>';
+      alertPill.style.display='none';
+      unidLockedSince=null;
+    }
+  }
+
+  if(showTrail && trail.length>1){
+    ctx.strokeStyle = 'rgba(255,180,84,0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    trail.forEach((p,i)=>{
+      const px = p.x*window.innerWidth, py = p.y*window.innerHeight;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    });
+    ctx.stroke();
+  }
+
+  fpsPill.innerHTML = fps + ' fps · ' + (model?'<span class="muted">AI active</span>':'<span class="muted">motion-only</span>');
+  zoomPill.textContent = 'zoom ' + zoom.toFixed(1) + 'x';
+
+  requestAnimationFrame(loop);
+}
+
+function pickClosestToTarget(cands){
+  if(!target || cands.length===0) return cands[0]||null;
+  let best=null,bestDist=999;
+  cands.forEach(c=>{
+    const dist=Math.hypot(c.cx-target.cx, c.cy-target.cy);
+    if(dist<bestDist){bestDist=dist; best=c;}
+  });
+  return bestDist<0.3 ? best : null;
+}
+
+function drawBox(t, faint){
+  const x = t.x*window.innerWidth, y = t.y*window.innerHeight;
+  const w = t.w*window.innerWidth, h = t.h*window.innerHeight;
+  let color;
+  if(t.kind==='ml-sky') color = '#39ff8a';
+  else if(t.kind==='ml-other') color = '#5ad8ff';
+  else if(t.kind==='manual') color = '#b98aff';
+  else color = '#ff4d4d';
+
+  ctx.globalAlpha = faint ? 0.35 : 1;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = faint ? 1 : 2;
+  ctx.strokeRect(x,y,Math.max(w,8),Math.max(h,8));
+
+  if(!faint){
+    ctx.fillStyle = color;
+    ctx.font = '12px monospace';
+    const text = t.kind==='ml-sky'||t.kind==='ml-other'
+      ? `${t.label.toUpperCase()} ${(t.score*100).toFixed(0)}%`
+      : t.kind==='manual' ? 'MANUAL LOCK' : 'TRACKING (unclassified)';
+    ctx.fillText(text, x, Math.max(y-6, 12));
+
+    const cx=x+w/2, cy=y+h/2;
+    ctx.beginPath();
+    ctx.moveTo(cx-10,cy); ctx.lineTo(cx+10,cy);
+    ctx.moveTo(cx,cy-10); ctx.lineTo(cx,cy+10);
+    ctx.stroke();
+
+    const cl=12;
+    ctx.beginPath();
+    ctx.moveTo(x,y+cl); ctx.lineTo(x,y); ctx.lineTo(x+cl,y);
+    ctx.moveTo(x+w-cl,y); ctx.lineTo(x+w,y); ctx.lineTo(x+w,y+cl);
+    ctx.moveTo(x,y+h-cl); ctx.lineTo(x,y+h); ctx.lineTo(x+cl,y+h);
+    ctx.moveTo(x+w-cl,y+h); ctx.lineTo(x+w,y+h); ctx.lineTo(x+w,y+h-cl);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function classify(t){
+  if(t.kind==='ml-sky'){
+    const map = {
+      airplane: 'Fixed-wing aircraft — model match.',
+      bird: 'Bird — irregular flapping motion, model match.',
+      kite: 'Kite or tethered object — model match.'
+    };
+    return map[t.label] || t.label;
+  }
+  if(t.kind==='ml-other'){
+    return `Object classified as "${t.label}" — unusual for sky context, worth a second look.`;
+  }
+  if(t.kind==='manual'){
+    return 'Manually selected target — motion tracker following.';
+  }
+  const speed = Math.sqrt(t.vx*t.vx + t.vy*t.vy);
+  const size = t.w*t.h;
+  if(speed < 0.0006 && size < 0.01) return 'Faint slow-moving point — possibly a satellite, planet, or distant aircraft.';
+  if(speed > 0.01) return 'Fast-moving object — bird, insect, drone, or camera shake.';
+  if(size > 0.08) return 'Large object close to camera — check for clouds, drones, or birds nearby.';
+  return 'Unclassified moving object — insufficient data for the on-device model to label it.';
+}
+
+function updateInfoPanel(t){
+  const speed = Math.sqrt(t.vx*t.vx + t.vy*t.vy).toFixed(4);
+  const headingDeg = (Math.atan2(t.vy, t.vx) * 180/Math.PI).toFixed(0);
+
+  let idMatchHtml = '';
+  const match = matchAircraft(t);
+  if(match){
+    idMatchHtml = `<div class="id-match">
+      <div class="row"><span>Likely match</span><span>${match.callsign||match.icao}</span></div>
+      <div class="row"><span>Altitude</span><span>${match.geoAlt?Math.round(match.geoAlt)+'m':'--'}</span></div>
+      <div class="row"><span>Speed</span><span>${match.velocity?Math.round(match.velocity*3.6)+' km/h':'--'}</span></div>
+      <div class="row"><span>Bearing match</span><span>±${match.bearingDiff.toFixed(0)}°</span></div>
+    </div>`;
+  }
+
+  infoPanel.innerHTML = `
+    <div class="label">${t.kind==='ml-sky'||t.kind==='ml-other' ? t.label.toUpperCase() : (t.kind==='manual'?'MANUAL TARGET':'UNIDENTIFIED OBJECT')}</div>
+    <div class="row"><span>Analysis</span><span style="max-width:62%;">${classify(t)}</span></div>
+    <div class="row"><span>Position</span><span>${(t.cx*100).toFixed(0)}%, ${(t.cy*100).toFixed(0)}%</span></div>
+    <div class="row"><span>Rel. speed</span><span>${speed}</span></div>
+    <div class="row"><span>Heading</span><span>${headingDeg}°</span></div>
+    ${idMatchHtml}
+  `;
+}
+
+function applyAutoZoom(t){
+  const cx = t.cx, cy = t.cy;
+  const size = Math.max(t.w, t.h);
+  let targetZoom = 1.0;
+  if(size > 0) targetZoom = Math.min(5, Math.max(1, 0.3/size));
+  zoom += (targetZoom - zoom) * 0.08;
+
+  const offsetX = (0.5 - cx) * 100 * (zoom-1)/zoom * 1.4;
+  const offsetY = (0.5 - cy) * 100 * (zoom-1)/zoom * 1.4;
+  panX += (offsetX - panX) * 0.08;
+  panY += (offsetY - panY) * 0.08;
+
+  const transform = `scale(${zoom}) translate(${panX}%, ${panY}%)`;
+  video.style.transform = transform;
+  overlay.style.transform = transform;
+}
+function resetZoom(){
+  zoom=1; panX=0; panY=0;
+  video.style.transform = 'scale(1) translate(0%,0%)';
+  overlay.style.transform = 'scale(1) translate(0%,0%)';
+}
+
+function loadLog(){
+  const raw = localStorage.getItem('skyTrackerLog');
+  return raw ? JSON.parse(raw) : [];
+}
+function saveLog(entries){ localStorage.setItem('skyTrackerLog', JSON.stringify(entries)); }
+function refreshGalleryCount(){
+  galleryBtn.textContent = 'Log (' + loadLog().length + ')';
+}
+function renderLog(){
+  const entries = loadLog();
+  if(entries.length===0){
+    logList.innerHTML = '<div class="empty">No entries yet. Lock a target and tap "Snapshot log".</div>';
+    return;
+  }
+  logList.innerHTML = entries.slice().reverse().map(e=>`
+    <div class="log-entry">
+      ${e.img ? `<img src="${e.img}">` : ''}
+      <div class="body">
+        <div><strong>${e.label}</strong> — ${e.analysis}</div>
+        <div class="meta">${new Date(e.time).toLocaleString()}</div>
+        <div class="meta">heading ${e.heading!==null?e.heading.toFixed(0)+'°':'--'} · gps ${e.gps||'--'}</div>
+        ${e.match ? `<div class="meta">possible match: ${e.match}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+snapBtn.addEventListener('click', ()=>{
+  if(!target){ beep(300,0.15,'square'); return; }
+  const cap = document.createElement('canvas');
+  cap.width = 320; cap.height = 240;
+  const cctx = cap.getContext('2d');
+  cctx.drawImage(video, 0,0,cap.width,cap.height);
+  const img = cap.toDataURL('image/jpeg', 0.6);
+
+  const match = matchAircraft(target);
+  const entries = loadLog();
+  entries.push({
+    time: Date.now(),
+    img,
+    label: target.kind==='ml-sky'||target.kind==='ml-other' ? target.label : (target.kind==='manual'?'Manual target':'Unidentified object'),
+    analysis: classify(target),
+    heading,
+    gps: userLoc ? userLoc.lat.toFixed(4)+', '+userLoc.lon.toFixed(4) : null,
+    match: match ? (match.callsign||match.icao) + ` (±${match.bearingDiff.toFixed(0)}°)` : null
+  });
+  saveLog(entries);
+  refreshGalleryCount();
+  beep(1500,0.1);
+});
+
+galleryBtn.addEventListener('click', ()=>{ renderLog(); drawer.classList.add('open'); });
+drawerClose.addEventListener('click', ()=>drawer.classList.remove('open'));
+
+trackBtn.addEventListener('click', ()=>{
+  autoTrack = !autoTrack;
+  trackBtn.textContent = 'Auto-track: ' + (autoTrack?'on':'off');
+  trackBtn.classList.toggle('active', autoTrack);
+  if(!autoTrack) resetZoom();
+});
+trailBtn.addEventListener('click', ()=>{
+  showTrail = !showTrail;
+  trailBtn.textContent = 'Trail: ' + (showTrail?'on':'off');
+  trailBtn.classList.toggle('active', showTrail);
+  if(!showTrail) trail=[];
+});
+resetBtn.addEventListener('click', ()=>{
+  resetZoom();
+  manualLockId=null;
+  target=null;
+  trail=[];
+});
+
+refreshGalleryCount();
+</script>
+</body>
+</html>
